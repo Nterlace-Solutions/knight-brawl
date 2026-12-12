@@ -1,0 +1,6 @@
+# Editor/system cruft
+.DS_Store
+*.log
+
+# QA/test scratch (never ship)
+test_*.html

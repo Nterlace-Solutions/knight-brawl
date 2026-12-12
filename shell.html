@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KNIGHT BRAWL</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body {
+    margin: 0; padding: 0; background: transparent;
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  .bezel {
+    border: 6px solid #241a30;
+    border-radius: 14px;
+    box-shadow: 0 0 0 2px #120c1a, 0 8px 30px rgba(0,0,0,.45);
+    overflow: hidden;
+    position: relative;
+    max-width: 960px;
+  }
+  canvas {
+    display: block; width: 100%; height: auto;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    background: #1a1030;
+  }
+  .crt {
+    position: absolute; inset: 0; pointer-events: none; border-radius: 8px;
+    background:
+      radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(10,4,20,.38) 100%),
+      repeating-linear-gradient(to bottom, rgba(0,0,0,.16) 0 1px, rgba(0,0,0,0) 1px 3px);
+    mix-blend-mode: multiply;
+  }
+  .hint {
+    color: var(--muted-foreground, #a89ec0); font-size: 12px; margin-top: 6px;
+    text-align: center; letter-spacing: .04em;
+  }
+  .hint b { color: var(--foreground, #efe9f8); }
+</style>
+</head>
+<body>
+<div class="bezel">
+  <canvas id="game" width="480" height="270"></canvas>
+  <div class="crt"></div>
+</div>
+<div class="hint"><b>A/D</b> + <b>←/→</b> pick fighters &nbsp;·&nbsp; <b>1</b> vs CPU &nbsp;·&nbsp; <b>2</b> two players &nbsp;·&nbsp; P1: <b>A/D</b> move, <b>W</b> jump ×2, <b>F</b> attack &nbsp;·&nbsp; P2: <b>arrows</b> + <b>K</b> &nbsp;·&nbsp; <b>S/↓</b> drop through ledges &nbsp;·&nbsp; <b>R</b> rematch &nbsp;·&nbsp; 🎮 Pads: <b>stick/←→</b> + <b>A</b> jump, <b>X</b> attack, <b>A</b> start</div>
+<script>
+/*__ASSETS__*/
+</script>
+<script>
+/*__GAME__*/
+</script>
+</body>
+</html>
