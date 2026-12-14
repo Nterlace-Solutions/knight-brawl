@@ -2,7 +2,7 @@
 /* KNIGHT BRAWL — MVP platform fighter
  * Built on the gothic_knight 5-state sprite atlas (idle/walk/attack/hurt/death).
  * Logical resolution 480x270, pixel-perfect, CSS-scaled with image-rendering: pixelated.
- * P1: A/D move, W jump (double), F attack.  P2 (2P mode): arrows + K.
+ * P1: A/D move, W jump (double), F light / G heavy / H lunge, S+F sweep.  P2 (2P mode): arrows + K/L/;.
  * Menu: press 1 = vs CPU, 2 = two players. R = restart.
  */
 (() => {
@@ -51,6 +51,19 @@ const LEDGES = [
 ];
 const BLAST = { l: -50, r: W + 50, t: -320, b: H + 60 };
 
+/* ---------- attack variants ----------
+ * light (attack): quick jab, all fighters
+ * attack2 heavy:  slow wind-up, big damage + knockback
+ * attack3 lunge:  dashes forward through the swing
+ * attack4 sweep:  crouching low hit; only connects with grounded foes */
+const ATTACKS = {
+  attack:  { dmg: 9,  cd: 0.55, reach: 38, rw: 34, rh: 42, low: false },
+  attack2: { dmg: 16, cd: 1.00, reach: 46, rw: 40, rh: 54, low: false },
+  attack3: { dmg: 11, cd: 0.80, reach: 44, rw: 38, rh: 40, low: false, lunge: 250 },
+  attack4: { dmg: 7,  cd: 0.50, reach: 36, rw: 38, rh: 26, low: true },
+};
+const isAtkState = s => !!ATTACKS[s];
+
 /* ---------- input: keyboard + gamepads ---------- */
 const keys = {};
 window.addEventListener("keydown", e => {
@@ -76,7 +89,7 @@ function padSnapshot(i) {
     right: b(15) || ax > 0.4,
     down:  b(13) || (gp.axes[1] || 0) > 0.5,
     up:    b(12) || (gp.axes[1] || 0) < -0.5,
-    a: b(0), x: b(2), y: b(3), start: b(9),
+    a: b(0), x: b(2), y: b(3), b: b(1), start: b(9),
   };
 }
 function padEdges(i) {
@@ -86,7 +99,7 @@ function padEdges(i) {
   if (!s) return null;
   return { s,
     aEdge: s.a && !prev.a, xEdge: s.x && !prev.x,
-    yEdge: s.y && !prev.y, startEdge: s.start && !prev.start,
+    yEdge: s.y && !prev.y, bEdge: s.b && !prev.b, startEdge: s.start && !prev.start,
     lEdge: s.left && !prev.left, rEdge: s.right && !prev.right,
   };
 }
@@ -149,33 +162,42 @@ class Fighter {
     this.stun = Math.max(0, this.stun - dt);
     this.atkCd = Math.max(0, this.atkCd - dt);
 
-    let mx = 0, wantJump = false, wantAtk = false, wantDrop = false;
+    let mx = 0, wantJump = false, wantAtk = false, wantHeavy = false, wantLunge = false, wantDrop = false;
     if (this.stun <= 0) {
-      if (this.isCPU) { this.think(dt, foe); mx = this.ai.move; wantJump = this.ai.jump; wantAtk = this.ai.wantAttack; }
+      if (this.isCPU) { this.think(dt, foe); mx = this.ai.move; wantJump = this.ai.jump;
+        wantAtk = this.ai.wantAttack; wantHeavy = this.ai.wantHeavy; wantLunge = this.ai.wantLunge; }
       else {
         const c = this.controls;
         mx = (keys[c.right] ? 1 : 0) - (keys[c.left] ? 1 : 0);
         wantJump = !!keys[c.jump]; wantAtk = !!keys[c.attack];
+        wantHeavy = !!keys[c.heavy]; wantLunge = !!keys[c.lunge];
         wantDrop = !!keys[c.down];
         const pe = this.padIndex >= 0 ? padFrame[this.padIndex] : null;
         if (pe) {
           if (!mx) mx = (pe.s.right ? 1 : 0) - (pe.s.left ? 1 : 0);
           wantJump = wantJump || pe.aEdge;
           wantAtk = wantAtk || pe.xEdge;
+          wantHeavy = wantHeavy || pe.yEdge;
+          wantLunge = wantLunge || pe.bEdge;
           wantDrop = wantDrop || pe.s.down;
         }
       }
     }
+    const wantDir = Math.sign(mx) || 0;
 
-    if (this.state === "attack") {
+    if (isAtkState(this.state)) {
+      const spec = ATTACKS[this.state];
       const dur = 4 / this.meta.fps;
       if (this.stateT >= dur) this.setState("idle");
-      mx = 0; // committed to swing
+      mx = 0; // committed to swing — no movement, but turning is allowed
+      if (wantDir !== 0) this.facing = wantDir;
+      if (spec.lunge && this.onGround) this.vx = this.facing * spec.lunge * (1 - this.stateT / dur);
     } else if (this.stun > 0) {
       /* airborne knockback; hurt anim plays */
       if (this.state !== "hurt") this.setState("hurt");
     } else {
       this.vx = this.onGround ? mx * WALK : this.vx + mx * WALK * 3.2 * dt;
+      if (wantDir !== 0) this.facing = wantDir;
       if (!this.onGround) this.vx = Math.max(-WALK * 1.25, Math.min(WALK * 1.25, this.vx));
       if (wantJump && !this.jumpHeld) {
         if (this.onGround) { this.vy = JUMP1; this.onGround = false; this.jumps = 1; blip(340, 0.07, 0.04, 120); }
@@ -183,13 +205,23 @@ class Fighter {
       }
       this.jumpHeld = wantJump;
       if (wantDrop && this.onLedge && this.onGround) this.dropT = 0.2;
-      if (wantAtk && this.atkCd <= 0) {
-        this.setState("attack"); this.stateT = 0; this.animT = 0;
-        this.atkCd = 0.55; this.hitDone = false;
-        blip(520, 0.06, 0.05, -180);
+      /* pick the attack: down+light = low sweep, else heavy / lunge / light */
+      let atkKind = null;
+      if (this.atkCd <= 0) {
+        if (wantHeavy) atkKind = "attack2";
+        else if (wantLunge) atkKind = "attack3";
+        else if (wantAtk) atkKind = (this.onGround && wantDrop) ? "attack4" : "attack";
+      }
+      if (atkKind) {
+        const spec = ATTACKS[atkKind];
+        this.setState(atkKind); this.stateT = 0; this.animT = 0;
+        this.atkCd = spec.cd; this.hitDone = false;
+        if (spec.lunge) this.vx = this.facing * spec.lunge * 0.5;
+        blip(atkKind === "attack2" ? 300 : atkKind === "attack3" ? 420 : atkKind === "attack4" ? 610 : 520,
+             atkKind === "attack2" ? 0.10 : 0.06, 0.05, atkKind === "attack3" ? 160 : -180);
       }
       if (this.state === "hurt") this.setState("idle");
-      else if (this.state !== "attack")
+      else if (!isAtkState(this.state))
         this.setState(this.onGround ? (mx !== 0 ? "walk" : "idle") : (this.vy < 0 ? "jump" : "fall"));
     }
 
@@ -236,15 +268,22 @@ class Fighter {
     }
 
     /* attack hitbox: active frames 1..3 of 4 @ fps */
-    if (this.state === "attack" && !this.hitDone && foe && !foe.dead) {
+    const atkSpec = ATTACKS[this.state];
+    if (atkSpec && !this.hitDone && foe && !foe.dead) {
       const t01 = this.stateT * this.meta.fps; /* frame float */
       if (t01 >= 0.8 && t01 <= 3.0) {
-        const hx = this.x + this.facing * 38;
-        const hy = this.y - 34;
-        const dx = foe.x - hx, dy = (foe.y - 34) - hy;
-        if (Math.abs(dx) < 34 && Math.abs(dy) < 42) {
-          this.hitDone = true;
-          foe.hitBy({ dmg: 9 + Math.floor(Math.random() * 5) }, this);
+        const low = atkSpec.low;
+        /* sweep only connects with grounded foes */
+        const connectable = !low || foe.onGround;
+        if (connectable) {
+          const hx = this.x + this.facing * atkSpec.reach;
+          const hy = this.y - (low ? 14 : 34);
+          const fy = foe.y - (low ? 14 : 34);
+          const dx = foe.x - hx, dy = fy - hy;
+          if (Math.abs(dx) < atkSpec.rw && Math.abs(dy) < atkSpec.rh) {
+            this.hitDone = true;
+            foe.hitBy({ dmg: atkSpec.dmg + Math.floor(Math.random() * 4) }, this);
+          }
         }
       }
     }
@@ -252,6 +291,7 @@ class Fighter {
 
   think(dt, foe) {
     this.ai.t -= dt; this.ai.jump = false; this.ai.wantAttack = false;
+    this.ai.wantHeavy = false; this.ai.wantLunge = false;
     if (this.ai.t > 0) return;
     this.ai.t = 0.12 + Math.random() * 0.1;
     const offstage = this.x < MAIN.x0 - 6 || this.x > MAIN.x1 + 6;
@@ -269,8 +309,12 @@ class Fighter {
     else if (adx < 30 && Math.random() < 0.25) this.ai.move = -Math.sign(dx);
     else this.ai.move = 0;
     if (adx < 58 && Math.abs(dy) < 36 && this.atkCd <= 0 && Math.random() < 0.75) {
-      this.ai.wantAttack = true;
       this.facing = Math.sign(dx) || this.facing;
+      /* mix up the arsenal: 15% heavy, 15% lunge, else light */
+      const r = Math.random();
+      if (r < 0.15) this.ai.wantHeavy = true;
+      else if (r < 0.30) this.ai.wantLunge = true;
+      else this.ai.wantAttack = true;
     } else if (adx > 60) this.facing = Math.sign(dx) || this.facing;
   }
 
@@ -311,8 +355,8 @@ function startGame(m) {
   mode = m;
   const c1 = CHAR_KEYS[sel1 % CHAR_KEYS.length];
   const c2 = CHAR_KEYS[sel2 % CHAR_KEYS.length];
-  p1 = new Fighter(CHARS[c1].display, c1, 160, 1, false, { left: "KeyA", right: "KeyD", jump: "KeyW", attack: "KeyF", down: "KeyS" }, false, 0);
-  p2 = new Fighter((c2 === c1 ? "SHADOW " : "") + CHARS[c2].display, c2, 320, -1, true, { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", attack: "KeyK", down: "ArrowDown" }, m === 1, 1);
+  p1 = new Fighter(CHARS[c1].display, c1, 160, 1, false, { left: "KeyA", right: "KeyD", jump: "KeyW", attack: "KeyF", heavy: "KeyG", lunge: "KeyH", down: "KeyS" }, false, 0);
+  p2 = new Fighter((c2 === c1 ? "SHADOW " : "") + CHARS[c2].display, c2, 320, -1, true, { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", attack: "KeyK", heavy: "KeyL", lunge: "Semicolon", down: "ArrowDown" }, m === 1, 1);
   gameOver = false; parts.length = 0; shake = 0; flash = 0;
 }
 
